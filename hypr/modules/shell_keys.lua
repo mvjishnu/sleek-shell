@@ -23,6 +23,19 @@ local HIDE_KEY = "SUPER + H"
 hl.bind("ALT + Tab",           hl.dsp.global(APPID .. ":switcher-next"))
 hl.bind("ALT + SHIFT + Tab",   hl.dsp.global(APPID .. ":switcher-prev"))
 hl.bind("SUPER + Tab",         hl.dsp.global(APPID .. ":overview-toggle"))
+-- Touchpad: three-finger swipe up toggles the same workspace overview as SUPER + Tab,
+-- (three-finger left/right still switches workspaces, see input.lua).
+hl.gesture({
+    fingers = 3,
+    direction = "up",
+    action = function() hl.dispatch(hl.dsp.global(APPID .. ":overview-toggle")) end,
+})
+-- ...and three-finger swipe down closes it (never opens it).
+hl.gesture({
+    fingers = 3,
+    direction = "down",
+    action = function() hl.dispatch(hl.dsp.global(APPID .. ":overview-close")) end,
+})
 hl.bind("SUPER + K",           hl.dsp.global(APPID .. ":keybinds-toggle"))
 hl.bind(HIDE_KEY,              hl.dsp.global(APPID .. ":minimize"))
 hl.bind("SUPER + SHIFT + D",   hl.dsp.global(APPID .. ":monitors-toggle"))

@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Screenshare-session leak guard for Hyprland 0.57.x.
+
+Hyprland 0.57.2 never stops "managed" screencopy sessions when their client is done; they
+only end when their monitor disconnects (fixed upstream in 4a09f8d1f, unreleased as of
+2026-11-24). Hyprland walks every leaked session on every frame
+(CScreenshareManager::outputCopyFBState / CScreenshareSession::isActive), so the desktop
+drops to ~40 fps at 144 Hz and ~10 fps on the balanced / power-saver profiles.
+
+Every 30 s this samples Hyprland's main thread for 0.5 s (perf_event_open, user space only,
+no root). If the screenshare code eats a noticeable share of a core twice in a row and
+nothing is being screen-shared right now, it briefly disables and re-enables the monitors
+(a temporary headless output keeps workspaces alive), which ends all leaked sessions.
+The monitor manager (modules/monitors.lua) then restores modes, refresh rates and layout.
+
+It exits at once on any Hyprland other than 0.57.x (pass --force to run it anyway).
+"""
+import bisect, ctypes, fcntl, json, mmap, os, struct, subprocess, sys, time
+
+INTERVAL, SAMPLE_S, FREQ = 30, 0.5, 1000
+MIN_SS_CORE = 0.05   # screenshare code using >= 5% of a core ...
+MIN_SS_FRAC = 0.30   # ... and >= 30% of Hyprland's own CPU time
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hypr-leak-guard.lock")
+
+
+class Attr(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint32), ("size", ctypes.c_uint32), ("config", ctypes.c_uint64),
+                ("sample_freq", ctypes.c_uint64), ("sample_type", ctypes.c_uint64),
+                ("read_format", ctypes.c_uint64), ("flags", ctypes.c_uint64),
+                ("wakeup_events", ctypes.c_uint32), ("bp_type", ctypes.c_uint32),
+                ("config1", ctypes.c_uint64), ("config2", ctypes.c_uint64),
+                ("branch_sample_type", ctypes.c_uint64), ("sample_regs_user", ctypes.c_uint64),
+                ("sample_stack_user", ctypes.c_uint32), ("clockid", ctypes.c_int32),
+                ("sample_regs_intr", ctypes.c_uint64), ("aux_watermark", ctypes.c_uint32),
+                ("sample_max_stack", ctypes.c_uint16), ("_r", ctypes.c_uint16)]
+
+
+libc = ctypes.CDLL(None, use_errno=True)
+PAGES = 1 + 32
+
+
+def hypr_pid():
+    try:
+        return int(subprocess.run(["pgrep", "-xo", "Hyprland"], capture_output=True, text=True).stdout.split()[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def sample_ips(pid):
+    """IPs of Hyprland's main thread over SAMPLE_S seconds (user space only)."""
+    a = Attr(type=1, size=ctypes.sizeof(Attr), config=0, sample_freq=FREQ, sample_type=1,
+             flags=(1 << 0) | (1 << 5) | (1 << 6) | (1 << 10))  # disabled, excl kernel/hv, freq
+    fd = libc.syscall(298, ctypes.byref(a), pid, -1, -1, 0)
+    if fd < 0:
+        return None
+    try:
+        m = mmap.mmap(fd, PAGES * mmap.PAGESIZE)
+        fcntl.ioctl(fd, 0x2400, 0)
+        time.sleep(SAMPLE_S)
+        fcntl.ioctl(fd, 0x2401, 0)
+        head = struct.unpack_from("Q", m, 1024)[0]
+        off, size = struct.unpack_from("QQ", m, 1040)
+        if off == 0:
+            off, size = mmap.PAGESIZE, (PAGES - 1) * mmap.PAGESIZE
+        ring = m[off:off + size]
+        ring = ring + ring  # records may wrap around
+        ips, pos = [], max(0, head - size)
+        while pos + 8 <= head:
+            o = pos % size
+            typ, _misc, sz = struct.unpack_from("IHH", ring, o)
+            if sz == 0:
+                break
+            if typ == 9:
+                ips.append(struct.unpack_from("Q", ring, o + 8)[0])
+            pos += sz
+        m.close()
+        return ips
+    finally:
+        os.close(fd)
+
+
+_sym_cache = {}
+
+
+def screenshare_ranges(pid):
+    """Absolute address ranges of Hyprland's Screenshare:: functions."""
+    exe = os.readlink(f"/proc/{pid}/exe")
+    key = (pid, exe)
+    if key in _sym_cache:
+        return _sym_cache[key]
+    base = None
+    for line in open(f"/proc/{pid}/maps"):
+        p = line.split()
+        if len(p) >= 6 and p[5] == exe and int(p[2], 16) == 0:
+            base = int(p[0].split("-")[0], 16)
+            break
+    out = subprocess.run(["nm", "-D", "-C", "-S", "--defined-only", exe], capture_output=True, text=True).stdout
+    ranges = []
+    for l in out.splitlines():
+        p = l.split(" ", 3)
+        if len(p) == 4 and p[2].lower() in "tw" and "Screenshare::" in p[3]:
+            lo = int(p[0], 16) + (base or 0)
+            ranges.append((lo, lo + int(p[1], 16)))
+    ranges.sort()
+    _sym_cache.clear()
+    _sym_cache[key] = ranges
+    return ranges
+
+
+def in_ranges(ip, ranges, los):
+    i = bisect.bisect_right(los, ip) - 1
+    return i >= 0 and ranges[i][0] <= ip < ranges[i][1]
+
+
+def sharing_now():
+    """True while xdg-desktop-portal-hyprland has a live screencast stream."""
+    try:
+        dump = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5).stdout or "[]")
+    except Exception:
+        return True  # unsure: do not interrupt anything
+    for o in dump:
+        props = ((o.get("info") or {}).get("props") or {})
+        if "xdph" in str(props.get("node.name", "")).lower() or "xdph" in str(props.get("application.name", "")).lower():
+            return True
+    return False
+
+
+FLUSH_LUA = r'''
+local list = {}
+for _, m in ipairs(hl.get_monitors({ all = true }) or {}) do
+    if m.enabled and m.name ~= "FALLBACK" and not m.name:match("^HEADLESS") then list[#list + 1] = m end
+end
+for _, m in ipairs(list) do
+    local out = (m.description and m.description ~= "") and ("desc:" .. m.description) or m.name
+    hl.monitor({ output = out, disabled = true })
+end
+hl.timer(function() if _G.__monmgr and _G.__monmgr.layout then _G.__monmgr.layout() end end,
+         { timeout = 1200, type = "oneshot" })
+'''
+
+
+def hyprctl(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=10)
+
+
+def flush():
+    hyprctl("output", "create", "headless", "HEADLESS-leakguard")
+    time.sleep(0.8)
+    hyprctl("eval", FLUSH_LUA)
+    time.sleep(3.5)  # monitors come back after 1.2 s; give the layout pass time to settle
+    hyprctl("output", "remove", "HEADLESS-leakguard")
+    subprocess.run(["notify-send", "-a", "Displays", "-t", "3000", "Displays",
+                    "Cleared leaked screen-capture sessions (Hyprland bug); the desktop should be smooth again."])
+
+
+def affected_version():
+    """Only Hyprland 0.57.x has the leak; on any other version the guard does nothing."""
+    try:
+        out = subprocess.run(["hyprctl", "version", "-j"], capture_output=True, text=True, timeout=5).stdout
+        return json.loads(out).get("version", "").startswith("0.57.")
+    except Exception:
+        return False
+
+
+def main():
+    if "--force" not in sys.argv and not affected_version():
+        sys.exit(0)
+    lockf = open(LOCK, "w")
+    try:
+        fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)  # already running
+    strikes = 0
+    once = "--once" in sys.argv
+    while True:
+        pid = hypr_pid()
+        if pid:
+            try:
+                ranges = screenshare_ranges(pid)
+                los = [r[0] for r in ranges]
+                ips = sample_ips(pid)
+                if ips is not None and ranges:
+                    ss = sum(1 for ip in ips if in_ranges(ip, ranges, los))
+                    ss_core = ss / (SAMPLE_S * FREQ)
+                    frac = ss / max(1, len(ips))
+                    leak = ss_core >= MIN_SS_CORE and frac >= MIN_SS_FRAC
+                    if once:
+                        print(f"samples={len(ips)} screenshare={ss} core={ss_core:.2f} frac={frac:.2f} leak={leak}")
+                        return
+                    strikes = strikes + 1 if leak else 0
+                    if strikes >= 2 and not sharing_now():
+                        flush()
+                        strikes = 0
+            except Exception as e:  # keep guarding even if one round fails
+                print("leak-guard:", e, file=sys.stderr)
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

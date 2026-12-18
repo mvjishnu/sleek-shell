@@ -668,3 +668,18 @@ arch_verify() {
     esac
     return 0
 }
+
+# arch_codium_glass SRC_DIR: when vscodium-bin is installed, install the glass patch and the pacman hook
+# that re-applies it after every VSCodium update, then patch the installed copy once. Nothing otherwise.
+arch_codium_glass() {
+    local src="$1" patch="$SYS_ROOT/usr/local/bin/vscodium-glass-patch" hook="$SYS_ROOT/etc/pacman.d/hooks/vscodium-glass.hook"
+    if ! pkg_installed vscodium-bin; then ok "VSCodium glass: vscodium-bin not installed (skipped)"; return 0; fi
+    if ! cmp -s "$src/vscodium-glass-patch" "$patch" 2>/dev/null; then
+        priv_write "$patch" 755 < "$src/vscodium-glass-patch" && sys_change "file written: $patch" || { warn "could not write $patch"; return 0; }
+    fi
+    if ! cmp -s "$src/vscodium-glass.hook" "$hook" 2>/dev/null; then
+        priv_write "$hook" 644 < "$src/vscodium-glass.hook" && sys_change "file written: $hook" || { warn "could not write $hook"; return 0; }
+    fi
+    if priv "$patch" >/dev/null; then ok "VSCodium glass: patched (re-applied after every vscodium-bin update)"
+    else warn "VSCodium glass: the patch did not run"; fi
+}

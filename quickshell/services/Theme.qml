@@ -787,7 +787,7 @@ Singleton {
                 onAccent: theme.colorHex(theme.onAccent),
                 dim: "" + Qt.tint(theme.muted, "#55000000"), fontFamily: theme.font,
                 glass: Math.round(theme.glassOpacity * 100) / 100, blur: theme.blurSize, blurBrightness: theme.blurBrightness,
-                windowRounding: theme.windowRounding,
+                windowRounding: theme.windowRounding, shadows: theme.shadows,
                 mode: theme.mode,
                 styleMode: theme.styleMode, apps: {}
             }

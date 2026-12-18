@@ -32,4 +32,7 @@ hl.on("hyprland.start", function ()
   hl.exec_cmd("wl-paste --type text --watch cliphist store")
   hl.exec_cmd("wl-paste --type image --watch cliphist store")
   hl.exec_cmd("awww-daemon")
+  -- Works around a Hyprland 0.57.2 bug: leaked screen-capture sessions make every frame slow
+  -- (~40 fps at 144 Hz, ~10 fps on power-saver). The guard exits by itself on any other Hyprland version.
+  hl.exec_cmd(config .. "/hypr/scripts/screenshare-leak-guard")
 end)

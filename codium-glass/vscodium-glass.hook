@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = vscodium-bin
+
+[Action]
+Description = Re-applying the Sleek Shell glass patch to VSCodium...
+When = PostTransaction
+Exec = /usr/local/bin/vscodium-glass-patch

@@ -22,7 +22,12 @@ local function load()
         monitor = function(r) rules[#rules + 1] = r end,
         print = function() end,
         get_monitors = function() return monitors end,
-        timer = function(fn) timers = timers + 1; fn() end, -- run the packing pass immediately
+        -- run timers immediately; count only the packing pass, not the refresh-rate recheck that
+        -- place() schedules after the outputs settle (a longer timeout)
+        timer = function(fn, o)
+            if not (o and o.timeout and o.timeout > 1000) then timers = timers + 1 end
+            fn()
+        end,
         on = function() end,
         bind = function(keys) binds[#binds + 1] = keys end,
         exec_cmd = function() end,

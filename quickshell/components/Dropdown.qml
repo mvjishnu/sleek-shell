@@ -121,7 +121,8 @@ PanelWindow {
         width: win.startW + (win.cardWidth - win.startW) * win.pw
         height: win.startH + (win.fullH - win.startH) * win.ph
         x: win.originCx + (win.finalX + win.cardWidth / 2 - win.originCx) * win.pw - width / 2
-        radius: Math.min(height / 2, Math.max(24, Theme.radius + 6))
+        // same corner radius as the bar / settings window (Appearance → Corner radius)
+        radius: Math.min(height / 2, Theme.windowRounding)
         antialiasing: true
         gradient: Gradient {
             GradientStop { position: 0; color: Theme.glassPopTop }

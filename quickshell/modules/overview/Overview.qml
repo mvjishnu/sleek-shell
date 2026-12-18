@@ -156,6 +156,7 @@ Scope {
     }
 
     GlobalShortcut { name: "overview-toggle"; description: "Workspace overview"; onPressed: ov.toggle() }
+    GlobalShortcut { name: "overview-close"; description: "Close the workspace overview"; onPressed: ov.hide() }
     IpcHandler { target: "overview"; function toggle(): void { ov.toggle() } function open(): void { if (!ov.open) ov.show() } function close(): void { ov.hide() } }
 
     PanelWindow {

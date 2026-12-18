@@ -43,17 +43,18 @@ Item {
         anchors.centerIn: parent
         spacing: root.cardH * 0.1
         Card { value: root.hh }
-        Column {
+        Item {   // the colon, centred on the cards (a Column alone stacks from the top)
             width: root.cardW * 0.22
             height: root.cardH
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: root.cardH * 0.14
-            Repeater {
-                model: 2
-                delegate: Rectangle {
-                    width: root.cardH * 0.1; height: width; radius: width / 2
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    color: Qt.alpha(root.ink, 0.7)
+            Column {
+                anchors.centerIn: parent
+                spacing: root.cardH * 0.14
+                Repeater {
+                    model: 2
+                    delegate: Rectangle {
+                        width: root.cardH * 0.1; height: width; radius: width / 2
+                        color: Qt.alpha(root.ink, 0.7)
+                    }
                 }
             }
         }

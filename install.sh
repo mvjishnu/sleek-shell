@@ -5,6 +5,14 @@
 #   ./install.sh --dry-run        show the whole plan, including every sudo command, and change nothing
 #   ./install.sh --check          report the system and what an install would do (read-only)
 #   ./install.sh --yes            take the defaults for every choice and do not ask
+#   ./install.sh --update         pull the latest Sleek Shell and apply it to your home (no questions, no sudo)
+#
+# First install without cloning by hand (clones into ~/.sleek-shell, then runs from there):
+#   bash <(curl -fsSL https://raw.githubusercontent.com/mvjishnu/sleek-shell/main/install.sh)
+#
+# Every run first updates the checkout it runs from (git pull --ff-only) and restarts itself on the
+# new code, so ./install.sh always installs the latest release. A checkout with local edits, or one
+# that has diverged, is used as it is. --no-pull skips the update; --dry-run and --check never pull.
 #
 # On Arch Linux and Arch-based distributions with systemd it installs and enables, with sudo: the
 # packages (repositories, plus the AUR for the few that need it), the GPU driver, PipeWire, NetworkManager,
@@ -27,13 +35,64 @@
 #   --user-only                   no sudo: install into your home only (also --skip-system)
 #   --ignore-deps                 with --user-only: install even when required programs are missing
 #   --install-deps, --with-optional    other distributions: install the missing packages after asking
+#   --no-pull                     install the checkout as it is, without fetching the latest changes
 #   --help
 # Replaced files go to ~/.local/share/sleek-shell-backups/; ~/.local/share/sleek-shell/uninstall.sh
 # puts them back. Exit status: 0 ok, 1 error, 3 required programs missing (--check), 4 installed but a
 # post-install check failed (see ~/.local/share/sleek-shell/install-report.txt).
 set -euo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+SLEEK_REPO="${SLEEK_REPO:-https://github.com/mvjishnu/sleek-shell.git}"
+SLEEK_BRANCH="${SLEEK_BRANCH:-main}"
+SLEEK_SRC="${SLEEK_SRC:-$HOME/.sleek-shell}"
+
+# ------------------------------------------------------------------------------------- self-update
+# Runs before anything else so the rest of this file is always the latest version.
+_pull=1
+for _a in "$@"; do case "$_a" in --no-pull|--dry-run|-n|--check|-h|--help) _pull=0 ;; esac; done
+[ "${SLEEK_PULLED:-0}" = 1 ] && _pull=0
+_note() { printf '\033[1;34m::\033[0m %s\n' "$*" >&2; }
+_warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
+
+if [ -z "$HERE" ] || [ ! -f "$HERE/lib/common.sh" ]; then
+    # Started without a checkout (curl ... | bash, bash <(curl ...)): fetch one, then run it.
+    command -v git >/dev/null 2>&1 || { echo "git is needed to download Sleek Shell (sudo pacman -S git)" >&2; exit 1; }
+    if [ -d "$SLEEK_SRC/.git" ]; then
+        _note "updating $SLEEK_SRC"
+        git -C "$SLEEK_SRC" pull --ff-only --quiet || _warn "could not update $SLEEK_SRC; installing it as it is"
+    elif [ -e "$SLEEK_SRC" ]; then
+        echo "$SLEEK_SRC exists and is not a Sleek Shell checkout: move it away or set SLEEK_SRC" >&2; exit 1
+    else
+        _note "downloading Sleek Shell into $SLEEK_SRC"
+        git clone --quiet --branch "$SLEEK_BRANCH" "$SLEEK_REPO" "$SLEEK_SRC" || { echo "git clone failed" >&2; exit 1; }
+    fi
+    # A piped script has no terminal on stdin: hand the questions the real terminal.
+    if [ ! -t 0 ] && { true </dev/tty; } 2>/dev/null; then SLEEK_PULLED=1 exec bash "$SLEEK_SRC/install.sh" "$@" </dev/tty; fi
+    SLEEK_PULLED=1 exec bash "$SLEEK_SRC/install.sh" "$@"
+fi
+
+if [ "$_pull" = 1 ] && command -v git >/dev/null 2>&1 && git -C "$HERE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if ! git -C "$HERE" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+        _warn "this checkout does not track a remote branch: installing it as it is"
+    elif ! git -C "$HERE" diff --quiet HEAD -- 2>/dev/null; then
+        _warn "this checkout has local changes: installing it as it is (commit or stash them to get updates)"
+    elif ! git -C "$HERE" fetch --quiet 2>/dev/null; then
+        _warn "could not reach $(git -C "$HERE" remote get-url origin 2>/dev/null || echo the remote): installing the copy you have"
+    else
+        _old="$(git -C "$HERE" rev-parse HEAD)"
+        if [ "$_old" = "$(git -C "$HERE" rev-parse '@{u}')" ]; then
+            _note "Sleek Shell is up to date ($(git -C "$HERE" log -1 --format=%h))"
+        elif git -C "$HERE" merge --ff-only --quiet '@{u}' 2>/dev/null; then
+            _note "updated Sleek Shell: $(git -C "$HERE" rev-list --count "$_old..HEAD") new commit(s)"
+            git -C "$HERE" log --format='     %h %s' "$_old..HEAD" | head -n 15 >&2
+            SLEEK_PULLED=1 exec bash "$HERE/install.sh" "$@"
+        else
+            _warn "this checkout has diverged from $(git -C "$HERE" rev-parse --abbrev-ref '@{u}'): installing it as it is"
+        fi
+    fi
+fi
+unset _pull _a _old
 # shellcheck source=lib/common.sh
 . "$HERE/lib/common.sh"
 # shellcheck source=lib/distro.sh
@@ -62,6 +121,7 @@ BROWSER="" BROWSER_EXPLICIT=0
 GREETER_CHOICE=keep
 NVIDIA_MODE=auto
 IDLE_PRESET="" IDLE_LOCK="" IDLE_OFF="" IDLE_SUSPEND=""
+UPDATE=0
 
 usage() { awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "${BASH_SOURCE[0]}"; }
 
@@ -84,6 +144,8 @@ while [ $# -gt 0 ]; do
         --dry-run|-n) DRY=1 ;;
         --check) CHECK_ONLY=1 ;;
         --yes|-y) YES=1 ;;
+        --update) UPDATE=1; YES=1; USER_ONLY=1 ;;
+        --no-pull) ;;
         --ignore-deps) IGNORE_DEPS=1 ;;
         --install-deps) INSTALL_DEPS=1 ;;
         --with-optional) WITH_OPTIONAL=1 ;;
@@ -508,6 +570,7 @@ place "$HERE/uninstall.sh" "$DATA/uninstall.sh" 755 managed
 place_tree "$HERE/docs" "$DATA/docs"
 place_tree "$HERE/greeter" "$DATA/greeter"
 place_tree "$HERE/hypr" "$DATA/hypr"
+place_tree "$HERE/codium-glass" "$DATA/codium-glass"
 remove_stale "$DATA"
 ok "${DATA/#$HOME/\~}"
 
@@ -523,6 +586,8 @@ if [ "$SYSTEM" = 1 ]; then
     arch_services
     head1 "Boot animation"
     arch_boot_apply
+    head1 "VSCodium glass"
+    arch_codium_glass "$HERE/codium-glass"
     if [ "$KEEP_SHELL" = 0 ]; then arch_login_shell; else ok "login shell: $(login_shell) (--keep-shell)"; fi
     if [ "$AUTOLOGIN" = yes ]; then arch_autologin_enable; fi
     if [ "$DRY" = 0 ] && command -v xdg-user-dirs-update >/dev/null 2>&1 && [ ! -f "$CFG/user-dirs.dirs" ]; then
@@ -539,6 +604,9 @@ if [ "$DRY" = 0 ] && command -v xdg-mime >/dev/null 2>&1 && command -v thunar >/
     fi
 fi
 if [ "$SYSTEM" = 1 ] || { [ "$BROWSER_EXPLICIT" = 1 ] && [ -n "$BROWSER" ]; }; then apply_browser "$BROWSER" "$BROWSER_EXPLICIT"; fi
+if [ "$SYSTEM" = 0 ] && pacman -Qq vscodium-bin >/dev/null 2>&1 && [ ! -f "$SYS_ROOT/etc/pacman.d/hooks/vscodium-glass.hook" ]; then
+    say "  VSCodium glass needs sudo once: run ./install.sh$( [ "$UPDATE" = 1 ] && echo ' (without --update)')"
+fi
 case ":$PATH:" in *":$BIN:"*) ;; *) say "  ~/.local/bin is added to PATH by Hyprland and the zsh config from the next login" ;; esac
 
 # ------------------------------------------------------------------------------------- verify
@@ -575,8 +643,15 @@ if [ "$DRY" = 0 ]; then
     say "  uninstall  ${DATA/#$HOME/\~}/uninstall.sh"
     if [ "$SYSTEM" = 1 ] && [ "${#SYS_CHANGES[@]}" -gt 0 ]; then
         say "  ${C_B}Reboot now${C_0} to start the new drivers, services and login screen: systemctl reboot"
-    elif [ "${XDG_CURRENT_DESKTOP:-}" = Hyprland ]; then
-        say "  restart the shell:  pkill -x quickshell; hyprctl dispatch 'hl.dsp.exec_cmd(\"quickshell\")'"
+    elif [ "${XDG_CURRENT_DESKTOP:-}" = Hyprland ] && command -v hyprctl >/dev/null 2>&1; then
+        # Apply it to the running desktop now: reload Hyprland's config and the shell.
+        if [ "$HYPR_ACTION" = install ] || [ "$HYPR_ACTION" = upgrade ] || [ "$HYPR_ACTION" = replace ]; then
+            hyprctl reload >/dev/null 2>&1 && ok "Hyprland config reloaded" || warn "could not reload Hyprland: run hyprctl reload"
+        fi
+        if pgrep -x quickshell >/dev/null 2>&1; then
+            quickshell ipc call reload reload >/dev/null 2>&1 && ok "shell reloaded" \
+                || say "  restart the shell: pkill -x quickshell; $CFG/hypr/scripts/start-shell &"
+        fi
     else
         say "  log out and pick the Hyprland session in your display manager"
     fi

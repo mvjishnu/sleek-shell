@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- **Self-updating installer**: every `./install.sh` run pulls the latest release (fast-forward only) and
+  restarts itself on it; `--update` applies it to your home without questions or `sudo`; `--no-pull` opts out.
+  A first install can start from `bash <(curl -fsSL .../install.sh)`, which clones into `~/.sleek-shell`.
+  In a running Hyprland session the installer reloads Hyprland and the shell at the end.
+- **Resize tiles with the mouse**: left-click drag on the gap between tiles or on a corner
+  (`resize_on_border`, 15 px grab area, resize cursor on hover).
+- Three-finger swipe up opens the workspace overview, swipe down closes it.
+- **Lock screen transitions**: an iris reveal with a zoom/blur sweep on lock, and a lift-away with the blur
+  clearing on unlock. Both follow Motion speed and "animations off".
+- **Glass for apps**: kitty, Thunar, Zen Browser and VSCodium use the shell's own glass colour and opacity
+  (pages and editor content stay opaque). VSCodium's see-through window needs `vscodium-bin`; the installer
+  adds a pacman hook that re-applies the patch after each update.
+- Screenshare leak guard for Hyprland 0.57.x (leaked screen-capture sessions made every frame slow). It does
+  nothing on other Hyprland versions.
 - **Dynamic, hotplug-safe monitor manager** (`hypr/modules/monitors.lua`): modes are checked against what each
   monitor reports, settings follow the physical monitor, active monitors are packed left to right, and
   `SUPER+ALT+Left/Right/R/P/M` move, rotate, reset and cycle display modes. State is kept in
@@ -19,10 +33,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - README screenshots of the desktop, panels, launcher, overview, settings and power menu.
 
 ### Changed
+- Windows slide in from the nearest screen edge with a slight overshoot and slide out on close.
+- Touchpad natural scrolling is on by default.
+- Dropdowns use the same corner radius as the bar and settings window.
 - The Arch package set no longer installs `ttf-indic-otf` (Tamil/Indic fonts).
 - Refreshed Powerlevel10k defaults (no frame).
 
 ### Fixed
+- Monitor manager re-applies a monitor's saved refresh rate when Hyprland falls back to another one after a
+  hotplug.
+- The flip clock's colon on the lock screen is centred on the cards.
 - Settings → Keyboard showed the monitor shortcuts as raw Lua source; they now have proper labels and the
   action reads "Built-in Lua action".
 - `remove-fonts.sh` (run as root through pkexec) now only accepts font files under the system font

@@ -40,9 +40,13 @@ M.animations = {
     -- Bezier (not spring) for window open/close: spring curves have a long settling tail
     -- that ignores the Motion speed value, which made app launches feel slow and unresponsive
     -- to the slider. These curves scale cleanly with anim_speed.
-    { "windows",       2.2,  "bezier", "quick" },
-    { "windowsIn",     1.9,  "bezier", "quick",        "popin 92%" },
-    { "windowsOut",    1.3,  "bezier", "linear",       "popin 92%" },
+    -- Windows arrive from outside the screen: "slide" picks the monitor edge nearest to
+    -- where the tile lands, and slideIn overshoots a touch so they settle into place.
+    -- Closing slides them back out; tiling rearrangements glide with the same follow-through.
+    { "windows",       4.0,  "bezier", "slideIn" },
+    { "windowsIn",     4.6,  "bezier", "slideIn",      "slide" },
+    { "windowsOut",    3.0,  "bezier", "slideOut",     "slide" },
+    { "windowsMove",   4.0,  "bezier", "slideIn" },
     { "fadeIn",        1.73, "bezier", "almostLinear" },
     { "fadeOut",       1.46, "bezier", "almostLinear" },
     { "fade",          3.03, "bezier", "quick" },
@@ -204,6 +208,9 @@ function M.apply()
     })
 
     if s.anim_enabled then
+        -- curves used by the window slide animations above
+        pcall(hl.curve, "slideIn",  { type = "bezier", points = { {0.16, 1}, {0.3, 1.06} } })
+        pcall(hl.curve, "slideOut", { type = "bezier", points = { {0.5, 0}, {0.85, 0.35} } })
         for _, a in ipairs(M.animations) do
             local spec = { leaf = a[1], enabled = true, speed = math.max(0.1, a[2] / s.anim_speed) }
             spec[a[3]] = a[4]

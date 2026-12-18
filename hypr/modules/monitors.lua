@@ -238,12 +238,32 @@ local function place()
     local x = 0
     for i, mon in ipairs(active) do
         local y = maxh - sizes[i].h
-        if mon.x ~= x or mon.y ~= y then
-            local spec = S.specs and S.specs[key(mon)] or base_spec(mon)
+        local spec = S.specs and S.specs[key(mon)] or base_spec(mon)
+        -- After a hotplug Hyprland may fall back to another refresh rate (e.g. a failed
+        -- commit while a new output comes up). Re-assert the saved mode if it drifted, so
+        -- adding/removing externals never changes the laptop panel's rate.
+        local want = tonumber(tostring(spec.mode or ""):match("@([%d%.]+)$"))
+        local drifted = want and mon.refresh_rate and math.abs(mon.refresh_rate - want) > 1
+        if drifted or mon.x ~= x or mon.y ~= y then
             spec.position = x .. "x" .. y
             push(spec)
         end
         x = x + sizes[i].w
+    end
+    -- Check once more after the outputs have settled.
+    if not S.recheck_pending and hl.timer then
+        S.recheck_pending = true
+        hl.timer(function()
+            S.recheck_pending = false
+            for _, mon in ipairs(physical_monitors()) do
+                local spec = mon.enabled and not mon.is_mirror and S.specs and S.specs[key(mon)]
+                local want = spec and tonumber(tostring(spec.mode or ""):match("@([%d%.]+)$"))
+                if want and mon.refresh_rate and math.abs(mon.refresh_rate - want) > 1 then
+                    spec.position = mon.x .. "x" .. mon.y
+                    push(spec)
+                end
+            end
+        end, { timeout = 2500, type = "oneshot" })
     end
 end
 

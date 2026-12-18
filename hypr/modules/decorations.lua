@@ -16,7 +16,12 @@ hl.config({
         },
 
         -- Set to true to enable resizing windows by clicking and dragging on borders and gaps
-        resize_on_border = false,
+        -- Corners resize both axes at once.
+        resize_on_border = true,
+        -- Grab zone in px beyond the border (also covers the small gaps between tiles)
+        extend_border_grab_area = 15,
+        -- Show the resize cursor when hovering a border/corner
+        hover_icon_on_border = true,
 
         -- Please see https://wiki.hypr.land/configuring/extra/tearing/ before you turn this on
         allow_tearing = false,

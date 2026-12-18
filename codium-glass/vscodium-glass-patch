@@ -1,0 +1,15 @@
+#!/bin/sh
+# Sleek Shell: let VSCodium draw a see-through window so its theme colours can use the
+# shell's glass (text, images and editor content stay solid). Re-run after every
+# vscodium-bin update by /etc/pacman.d/hooks/vscodium-glass.hook. Idempotent.
+F=/opt/vscodium-bin/resources/app/out/mainImpl.js
+[ -f "$F" ] || { echo "vscodium-glass: $F not found"; exit 0; }
+sed -i \
+    -e 's/c={backgroundColor:r\.getBackgroundColor(),/c={transparent:!0,backgroundColor:"#00000000",/' \
+    -e 's/r\.setBackgroundColor(t\.colorInfo\.background)/r.setBackgroundColor("#00000000")/' "$F"
+ok=0
+grep -q 'c={transparent:!0,backgroundColor:"#00000000",' "$F" && ok=$((ok + 1))
+grep -q 'r\.setBackgroundColor("#00000000")' "$F" && ok=$((ok + 1))
+if [ "$ok" -eq 2 ]; then echo "vscodium-glass: patched"
+else echo "vscodium-glass: WARNING, VSCodium's code changed ($ok/2 spots found); the window stays opaque"; fi
+exit 0

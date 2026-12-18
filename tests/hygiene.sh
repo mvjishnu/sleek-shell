@@ -10,7 +10,7 @@ scan() {   # scan NAME REGEX [ALLOWED-FILE-REGEX]
     if [ -z "$hits" ]; then pass "$1"; else fail "$1"; printf '%s\n' "$hits" | head -n 10 | sed 's/^/        | /'; fi
 }
 scan "no absolute home paths" '/home/[a-z_][a-z0-9_-]*|/Users/[A-Za-z]'
-scan "no personal names or email" 'robo4dev|jishnu|@gmail\.com' '^./(LICENSE|README\.md|SECURITY\.md|CONTRIBUTING\.md|CHANGELOG\.md|assets/wallpapers/LICENSE\.md)$'
+scan "no personal names or email" 'robo4dev|jishnu|@gmail\.com' '^./(LICENSE|README\.md|SECURITY\.md|CONTRIBUTING\.md|CHANGELOG\.md|assets/wallpapers/LICENSE\.md)$' 'github\.com/mvjishnu/sleek-shell|githubusercontent\.com/mvjishnu/sleek-shell'
 scan "no source-checkout name (SleekShell/)" '~/SleekShell|SleekShell/'
 scan "no dotfile repo references" '\bsgit\b|\.git-config'
 scan "no private keys" '-----BEGIN [A-Z ]*PRIVATE KEY-----'

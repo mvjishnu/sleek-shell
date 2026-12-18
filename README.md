@@ -125,9 +125,15 @@ do-not-disturb, battery with power profiles, and brightness. Every bar item open
 ### One command
 
 ```bash
-git clone https://github.com/mvjishnu/sleek-shell.git
-cd sleek-shell
-./install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/mvjishnu/sleek-shell/main/install.sh)
+```
+
+This clones Sleek Shell into `~/.sleek-shell` and runs the installer from there. Cloning by hand
+works the same way:
+
+```bash
+git clone https://github.com/mvjishnu/sleek-shell.git ~/.sleek-shell
+~/.sleek-shell/install.sh
 ```
 
 The installer asks for the few real choices (browser and idle timeouts), shows a plan, and then
@@ -156,6 +162,22 @@ After the first install, reboot so the new drivers, services and boot theme take
 systemctl reboot
 ```
 
+### Updating
+
+Every run of `install.sh` first pulls the latest Sleek Shell into its checkout (`git pull --ff-only`)
+and restarts itself on the new code, so the same command installs and updates. To update only your
+desktop files, with no questions and no `sudo`:
+
+```bash
+~/.sleek-shell/install.sh --update
+```
+
+Inside a running Hyprland session the installer reloads Hyprland and the shell at the end, so the
+changes show up at once. Files you edited are saved to `~/.local/share/sleek-shell-backups/` before
+they are replaced; `monitors.lua`, `custom_binds.lua` and `user.lua` are never touched. A checkout
+with local changes, or one that has diverged from GitHub, is installed as it is. Pass `--no-pull`
+to install the checkout without fetching.
+
 ### Installer options
 
 | Option | Meaning |
@@ -174,6 +196,8 @@ systemctl reboot
 | `--user-only` | No `sudo`: install into your home only |
 | `--ignore-deps` | Install files even when required programs are missing |
 | `--install-deps`, `--with-optional` | Other distributions: install missing packages after asking |
+| `--update` | Pull the latest release and apply it to your home only (implies `--yes --user-only`) |
+| `--no-pull` | Install the checkout as it is, without fetching updates first |
 | `--yes`, `--dry-run`, `--check`, `--help` | Non-interactive, preview, report, usage |
 
 ### What the installer does

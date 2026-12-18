@@ -75,7 +75,9 @@ Scope {
     Timer { id: clearMessage; interval: 2600; onTriggered: lockCtl.message = "" }
     Timer {
         id: releaseTimer
-        interval: 180
+        // the session is released when LockView's unlock transition finishes (its
+        // longest track is 520 ms at Motion speed 1); never less than the old 180 ms
+        interval: Math.max(180, Theme.dur(540))
         onTriggered: {
             sessionLock.locked = false
             lockCtl.unlocking = false
